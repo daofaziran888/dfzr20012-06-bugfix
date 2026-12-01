@@ -17,7 +17,12 @@ class ApprovalService(BaseModuleService):
     ACTION_RULES = {"审批通过": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self,
+        entry_id: int,
+        action: str,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
         """审批通过后自动创建签章记录。"""
         with store.edit(self.MODULE):
             entry, msg = super()._run_action(entry_id, action)

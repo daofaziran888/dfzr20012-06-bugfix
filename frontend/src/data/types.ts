@@ -5,7 +5,7 @@ export type EntryRow = {
   status: string
   pending: boolean
   abnormal: boolean
-  [field: string]: string | number | boolean
+  [field: string]: any
 }
 
 export type ModuleMeta = {
@@ -31,9 +31,47 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow | null
 }
 
 export type OverviewResult = {
   cards: { label: string; value: number }[]
   modules: { name: string; created: number; pending: number; abnormal: number }[]
+}
+
+export type ActionContext = {
+  contractId?: number | null
+  actor?: string
+}
+
+export type AttributionDetail = {
+  risk: EntryRow
+  contract: EntryRow | null
+  decision: {
+    outcome: string
+    contract_id: number | null
+    contract: EntryRow | null
+    proof: string
+    reasons: string[]
+    evidence: EntryRow[]
+  }
+  evidence: EntryRow[]
+  receipts: EntryRow[]
+  requests: EntryRow[]
+  suggestions: EntryRow[]
+}
+
+export type ReplacementEvidenceDetail = {
+  replacement: EntryRow
+  evidence: EntryRow[]
+  risk: EntryRow | null
+  contract: EntryRow | null
+}
+
+export type ContractRiskList = {
+  contract: EntryRow
+  items: EntryRow[]
+  total: number
+  page: number
+  size: number
 }

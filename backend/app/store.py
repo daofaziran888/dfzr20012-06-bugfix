@@ -26,6 +26,30 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            # 种子场景扩展（如海星串案）后，把旧库中缺失的种子记录按 id 补齐；
+            # 只追加缺失 id，绝不覆盖业务运行中产生的记录。
+            for name, seed_rows in SEED_ROWS.items():
+                row = db.execute(
+                    "SELECT records FROM modules WHERE name=?", (name,)
+                ).fetchone()
+                if row is None:
+                    db.execute(
+                        "INSERT INTO modules VALUES (?,?)",
+                        (name, json.dumps(seed_rows, ensure_ascii=False)),
+                    )
+                    continue
+                records = json.loads(row[0])
+                existing_ids = {r.get("id") for r in records if isinstance(r, dict)}
+                missing = [
+                    r for r in seed_rows
+                    if isinstance(r, dict) and r.get("id") not in existing_ids
+                ]
+                if missing:
+                    records.extend(missing)
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), name),
+                    )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)

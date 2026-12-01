@@ -24,6 +24,7 @@ class BaseModuleService:
         status: str | None = None,
         page: int = 1,
         size: int = 20,
+        scope: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         rows = list(store.rows(self.MODULE))
         for field, expected in (filters or {}).items():
@@ -37,6 +38,16 @@ class BaseModuleService:
             rows = [row for row in rows if keyword.casefold() in str(row.get(field, "")).casefold()]
         if status:
             rows = [row for row in rows if row.get("status") == status]
+        # 稳定作用域：contract_id / risk_id 等精确匹配私有归属键（_contract_id 等），
+        # 绝不做名称包含匹配。
+        for key, value in (scope or {}).items():
+            if value in (None, ""):
+                continue
+            private_key = f"_{key}"
+            rows = [
+                row for row in rows
+                if str(row.get(private_key, "")) == str(value)
+            ]
         total = len(rows)
         start = (page - 1) * size
         return rows[start:start + size], total
@@ -64,7 +75,12 @@ class BaseModuleService:
         rows.append(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self,
+        entry_id: int,
+        action: str,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
             return self._run_action(entry_id, action)
 

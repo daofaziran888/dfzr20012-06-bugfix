@@ -11,7 +11,7 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/data/modules.ts              18个业务模块配置
+│   ├── src/data/modules.ts              21个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
@@ -68,6 +68,45 @@ npm run dev
 | 风险统计 | `statistics` | 统计报告 | 统计周期、合同总数、风险合同数 |
 | 外聘意见 | `external_opinion` | 意见书 | 律所名称、出具日期、法律意见 |
 | 案例库 | `knowledge` | 案例 | 案例名称、案由分类、裁判结果 |
+| 扫描证据 | `scan_evidence` | 证据材料 | 证据编号、证据类型、原文摘录、稳定合同/风险/扫描关联 |
+| 登记请求 | `registration_request` | 恢复登记请求 | 请求编号、合同上下文、请求状态、承接建议号 |
+| 归属回执 | `attribution_receipt` | 归属回执 | 回执编号、归属合同、依据证据、签发状态 |
+
+## 证据归属与「海星串案」修复
+
+同一客户的「海星一期」（合同 id=4，编号 `HX-CONT-0001`）与「海星二期」
+（合同 id=5，编号 `HX-CONT-0002`）更名后同名「海星合同」。旧风险 **27**
+（`RISK-0027`）只写旧名称「海星一期合同」，合同登记员补交的签署页
+`EV-HX-002` 载明合同编号 `HX-CONT-0001` 与一期用印，可唯一指认一期。
+修复后的归属规则：
+
+- **按实际打开的合同办理**：合同登记每行提供「风险清单」，进入
+  `/risk_entry?contractId=<合同id>`；列表与动作都携带稳定 `contract_id`，
+  不再用合同名做子串/互相包含匹配。`GET /api/risk_entry?contract_id=...`
+  与 `GET /api/contract/{id}/risks` 只返回该合同稳定归属的风险，
+  旧名称精确命中曾用名的无链接条目以「待核候选」进入，已稳定归属他合同的
+  风险即使同名也不串入。
+- **证据按稳定编号消费**：证据行用 `_contract_id/_risk_id/_scan_id` 关联；
+  建议的 `原文摘录` 取风险条款对应的扫描页原文，签署页只作归属证据。
+  修正建议继承确认归属命中的合同与证据 id，采纳生成审批节点时原样搬运，
+  不再按合同名重新选择证据（`GET /api/replacement/{id}/evidence` 可核对）。
+- **冲突拦截与一次归属**：登记/恢复动作支持 `{action, contract_id, actor}`
+  上下文（通用动作接口与 `POST /api/risk_entry/{id}/recover`）。裁决以
+  唯一来源证据（`unique_source`）→ 证据稳定 id → 风险扫描 id → 精确名称
+  候选的顺序进行；证据指向与发起合同不一致时返回 `ok:false` 并说明事实
+  （二期 `HX-CONT-0002` 不能认领）。核认闸门在 SQLite `BEGIN IMMEDIATE`
+  写事务内完成，回执与建议幂等：同一旧风险只签发一张回执、只生成一条建议，
+  并发恢复不会给两份合同同时生成建议。
+- **待核与历史链保留**：无法唯一归属的旧风险（如只写同名「海星合同」的
+  风险 28、仅有旧名称页的风险 23）保持「待核」，不自动转给更名后的任一
+  合同；已有建议/审批的旧链（`REPL-0004/APPR-0002` 归属一期、
+  `REPL-0005/APPR-0003` 归属二期）原来源链接不变。
+- 核验视图：`GET /api/risk_entry/{id}/attribution` 返回裁决、证据原文、
+  回执与两笔并发请求留痕（`registration_request` 中 `won` 一笔关联建议号，
+  `rejected_conflict` 一笔记录拦截事实）。
+
+回归测试：`cd backend && .venv/bin/pytest tests/test_starfish_attribution.py -q`
+（含双线程/六线程并发恢复风险 27 的确定性断言，整套测试 `pytest tests/` 共 24 项）。
 
 ## 约定
 

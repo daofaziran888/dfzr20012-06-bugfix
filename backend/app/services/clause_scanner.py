@@ -58,6 +58,9 @@ class ClauseScannerService(BaseModuleService):
         findings = scan_clause(clause_text)
         risk_summary = calculate_overall_risk(findings)
 
+        # 解析实际打开的合同稳定 id（精确名称；更名同名时由调用方传 contract_id）
+        contract_id = self._resolve_contract_id(contract_name)
+
         # 保存扫描报告 - 将实际条款文本传入供 _create_entry 处理
         values = {
             "被扫合同": contract_name,
@@ -78,36 +81,70 @@ class ClauseScannerService(BaseModuleService):
                 "resolution": f["resolution"],
                 "excerpts": f["matched_excerpts"],
             } for f in findings]
+            if contract_id is not None:
+                scan_result["_contract_id"] = contract_id
 
         # 写入风险记录到 risk_entry 模块
         if findings and scan_id > 0:
-            self._auto_create_risk_entries(contract_name, scan_id, findings)
+            self._auto_create_risk_entries(
+                contract_name, scan_id, findings, contract_id=contract_id
+            )
 
         return {
             "scan_id": scan_id,
             "contract_name": contract_name,
+            "contract_id": contract_id,
             "risk_summary": risk_summary,
             "findings_count": len(findings),
             "findings": findings,
             "enabled_rules_count": len(get_enabled_rules()),
         }
 
+    @staticmethod
+    def _resolve_contract_id(contract_name: str) -> int | None:
+        """按合同名精确解析唯一合同 id；同名多份或不存在时返回 None。"""
+        from app.services.attribution import find_contracts_by_exact_name
+
+        contracts = find_contracts_by_exact_name(contract_name)
+        if len(contracts) == 1:
+            return int(contracts[0]["id"])
+        return None
+
     def _auto_create_risk_entries(
-        self, contract_name: str, scan_id: int, findings: list[dict[str, Any]]
+        self,
+        contract_name: str,
+        scan_id: int,
+        findings: list[dict[str, Any]],
+        contract_id: int | None = None,
     ) -> None:
-        """自动将扫描发现的每项风险写入 risk_entry 模块。"""
+        """自动将扫描发现的每项风险写入 risk_entry 模块。
+
+        风险记录携带稳定的 ``_contract_id`` / ``_scan_id`` 与合同名称快照，
+        合同归属不再依赖「涉及条款」里的名称子串匹配。
+        """
         with store.edit("risk_entry"):
             risk_rows = store.rows("risk_entry")
             max_id = max((int(row.get("id", 0)) for row in risk_rows), default=0)
 
+            contract_code = ""
+            if contract_id is not None:
+                contract = store.find("contract", contract_id)
+                if contract:
+                    contract_code = str(contract.get("登记编号", ""))
+
             for finding in findings:
                 max_id += 1
+                excerpts = finding.get("matched_excerpts") or []
+                clause_text = excerpts[0] if excerpts else finding["rule_name"]
                 risk_record = {
                     "id": max_id,
                     "风险类型": finding["rule_name"],
-                    "涉及条款": contract_name,
+                    "涉及条款": clause_text,
                     "严重程度": finding["risk_level"],
                     "处置状态": "待处置",
+                    "所属合同": contract_name,
+                    "合同编号": contract_code,
+                    "扫描编号": f"scan-{scan_id}",
                     "登记编号": f"RISK-{max_id:04d}",
                     "负责人": "系统自动",
                     "生效版本": f"scan-{scan_id}",
@@ -116,7 +153,11 @@ class ClauseScannerService(BaseModuleService):
                     "pending": True,
                     "abnormal": finding["risk_level"] == "高风险",
                     "_scan_id": scan_id,
+                    "_contract_id": contract_id,
+                    "_contract_name": contract_name,
+                    "_contract_code": contract_code,
                     "_rule_id": finding["rule_id"],
                     "_resolution": finding["resolution"],
+                    "_matched_excerpts": excerpts,
                 }
                 risk_rows.append(risk_record)

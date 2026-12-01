@@ -29,3 +29,16 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 办理上下文：从哪个实际打开的合同/版本发起（稳定合同 id），以及办理人
+    contract_id: int | None = None
+    actor: str | None = None
+    context: dict[str, Any] | None = None
+
+
+class RecoverPayload(BaseModel):
+    """旧风险登记请求恢复入口：动作固定为「恢复登记」，只需合同上下文。"""
+
+    contract_id: int | None = None
+    actor: str | None = None
+    request_no: str | None = None
+    context: dict[str, Any] | None = None
